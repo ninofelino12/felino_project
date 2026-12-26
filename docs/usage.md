@@ -18,13 +18,21 @@
 
 ### camera/ (Go) - User 1
 
+Aplikasi web kamera (yolo-camera). Port default 8080.
+
 ```
 cd camera
-go mod download
+./run.sh
+```
+
+Atau:
+
+```
+cd camera
 go run .
 ```
 
-Aplikasi membaca `../.env` (CAMERA_RTSP_URL).
+Variabel env: `DATABASE_URL` (opsional, Neon), `PORT` (default 8080). Baca `../.env` via run.sh.
 
 ### yolo-labeling/ (Python) - User 2
 
