@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YOLO Labeling</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <button id="hamburger" class="hamburger" aria-label="Menu">☰</button>
+    <h1>YOLO Labeling</h1>
+    <span id="status">Ready</span>
+  </header>
+  <nav id="drawer" class="drawer">
+    <a href="#cameraPanel">Camera</a>
+    <a href="#labelPanel">Labeling</a>
+    <a href="#galleryPanel">Images</a>
+    <a href="#cameraPanel">Neon</a>
+  </nav>
+
+  <div class="layout">
+    <section class="panel" id="cameraPanel">
+      <h2>Camera</h2>
+      <img id="cam" src="/video_feed" alt="camera" />
+      <div class="row">
+        <button id="captureBtn">Capture</button>
+        <button id="uploadBtn">Upload Image</button>
+        <input type="file" id="fileInput" accept="image/*" hidden />
+      </div>
+
+      <h3>Neon (camera DB)</h3>
+      <div class="row">
+        <button id="loadNeonBtn">Load Neon Photos</button>
+      </div>
+      <div id="neonList" class="neon-list"></div>
+
+      <h3>Classes</h3>
+      <div class="row">
+        <select id="classSelect"></select>
+        <input id="newClass" type="text" placeholder="new class name" />
+        <button id="addClassBtn">Add</button>
+      </div>
+    </section>
+
+    <section class="panel" id="labelPanel">
+      <h2>Labeling</h2>
+      <div class="row">
+        <button id="autoBtn">Auto-annotate</button>
+        <label for="confInput">Conf</label>
+        <input id="confInput" type="number" min="0.01" max="0.99" step="0.05" value="0.25" />
+        <button id="saveBtn">Save Labels</button>
+        <button id="undoBtn">Undo</button>
+        <button id="clearBtn">Clear</button>
+      </div>
+      <div id="canvasWrap">
+        <canvas id="canvas"></canvas>
+      </div>
+      <p id="info">Select an image to label.</p>
+    </section>
+
+    <section class="panel" id="galleryPanel">
+      <h2>Images</h2>
+      <div id="gallery"></div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -2,9 +2,9 @@
 
 ## 1. Ringkasan Produk
 
-YOLO Camera adalah aplikasi web mobile-first untuk mengambil, mengelola, dan menyiapkan foto sebagai dataset analisis objek YOLO. Backend menggunakan Golang dan di-deploy ke Vercel. Metadata foto disimpan pada Neon PostgreSQL, schema `yolo`, tabel `photos`.
+YOLO Camera adalah aplikasi web mobile-first untuk mengambil, mengelola, dan menyiapkan foto sebagai dataset analisis objek YOLO. Backend menggunakan Golang dan di-deploy ke Vercel. Data foto disimpan pada Neon PostgreSQL, schema `yolo`, tabel `photos`, yang kemudian dihubungkan dengan alur pelabelan/training (`yolo-labeling/`), penyimpanan model (`yolo.models`), dan penyimpanan hasil deteksi (`yolo.labels`).
 
-Versi pertama menerapkan pendekatan **local-first**: foto asli disimpan di perangkat pengguna melalui IndexedDB. Database Neon hanya menyimpan metadata dan status sinkronisasi. Sinkronisasi file ke server bukan bagian dari MVP dan akan dikerjakan pada tahap berikutnya.
+Versi pertama menerapkan pendekatan **local-first**: foto asli disimpan di perangkat pengguna melalui IndexedDB. Database Neon menyimpan metadata serta mendukung penyimpanan binary foto (`photo BYTEA`, opsional) saat pengguna melakukan sinkronisasi untuk kebutuhan labeling dan training YOLO. Sinkronisasi otomatis tanpa aksi pengguna bukan bagian dari MVP.
 
 ## 2. Tujuan
 
@@ -116,10 +116,23 @@ Menu harus mudah digunakan pada layar kecil dan dapat ditutup setelah pilihan di
 
 - PostgreSQL pada Neon.
 - Schema: `yolo`.
-- Tabel utama: `photos`.
+- Tabel utama:
+  - `yolo.photos` (metadata + opsional bytes foto JPEG).
+  - `yolo.labels` (hasil label/deteksi bounding box per foto).
+  - `yolo.models` *(tahap YOLO Model Registry)* (file/URL model hasil training `best.onnx`/`best.pt`, daftar kelas JSONB, metrik, SHA-256, status aktif).
 - Koneksi menggunakan `DATABASE_URL` dari environment variable Vercel.
 - Gunakan parameterized query untuk seluruh input SQL.
 - Pastikan schema dan tabel dibuat melalui migration atau SQL setup yang terdokumentasi.
+
+### Pipeline Labeling, Training & Inferensi YOLO
+
+- **Labeling & Training (`yolo-labeling/`)**: Aplikasi web Python/Flask untuk impor foto dari `yolo.photos`, pelabelan manual bounding box, auto-annotate dengan pengaturan `Conf` (default `0.25`), penyimpanan format YOLO (`.txt` + `classes.txt`), dan training model custom (`yolo detect train`).
+- **Export Deployment**: Model terbaik `runs/detect/train/weights/best.pt` diekspor ke `best.onnx` (`imgsz=640`, `opset=12`, `simplify=True`) untuk inferensi tanpa Python.
+- **Inferensi di Golang** (opsi utama: `onnxruntime_go` / GoCV, atau microservice Python sebagai alternatif):
+  - Memuat metadata model aktif dari `yolo.models` (`is_active = TRUE`).
+  - Mengunduh/meng-cache binary model ke disk lokal berdasarkan `model_sha256` (tidak membaca `BYTEA` di setiap request).
+  - Menyimpan hasil deteksi ke `yolo.labels`.
+- Dokumentasi operasional lengkap tersedia di `../yolo-labeling/PANDUAN.md` dan `../yolo-labeling/PANDUAN_DEPLOY_GO.md`.
 
 ## 7. Penyimpanan Lokal
 
@@ -166,9 +179,10 @@ Menyimpan atribut label/deteksi per foto di Neon.
 |---|---|---|---|
 | id | BIGSERIAL | PRIMARY KEY | ID unik label |
 | photo_id | TEXT | NOT NULL, FK -> yolo.photos(id) ON DELETE CASCADE | Foto pemilik label |
-| class_id | INTEGER | NOT NULL | Indeks kelas COCO (0-79) |
+| model_id | BIGINT | nullable, FK -> yolo.models(id) *(rencana)* | Versi model pembuat label/deteksi |
+| class_id | INTEGER | NOT NULL | Indeks kelas sesuai `yolo.models.classes` / `classes.txt` (0..N; COCO: 0-79) |
 | label | TEXT | NOT NULL | Nama kelas |
-| confidence | REAL | NOT NULL | Skor confidence |
+| confidence | REAL | NOT NULL | Skor confidence (0.0-1.0) |
 | x_min | INTEGER | NOT NULL | Batas kiri box |
 | y_min | INTEGER | NOT NULL | Batas atas box |
 | x_max | INTEGER | NOT NULL | Batas kanan box |
@@ -176,6 +190,28 @@ Menyimpan atribut label/deteksi per foto di Neon.
 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | Waktu insert |
 
 Indeks: `idx_labels_photo_id` pada `yolo.labels(photo_id)`.
+
+### 8.3 Tabel `yolo.models` *(rencana — Model Registry)*
+
+Menyimpan artefak model hasil training (`best.onnx` / `best.pt`), urutan kelas, dan metrik agar backend Golang dapat memuat model terbaru tanpa compile ulang.
+
+| Kolom | Tipe | Batasan | Keterangan |
+|---|---|---|---|
+| id | BIGSERIAL | PRIMARY KEY | ID unik model |
+| name | TEXT | NOT NULL | Nama model, contoh `pcb-detector` |
+| version | TEXT | NOT NULL | Versi model, contoh `v1` |
+| format | TEXT | NOT NULL DEFAULT 'onnx' | Format model (`onnx` atau `pt`) |
+| imgsz | INTEGER | NOT NULL DEFAULT 640 | Ukuran input model |
+| conf_default | REAL | NOT NULL DEFAULT 0.25 | Threshold confidence default |
+| classes | JSONB | NOT NULL | Array urutan nama kelas (sinkron dengan `class_id`) |
+| metrics | JSONB | nullable | Ringkasan metrik (`mAP50`, `mAP50_95`, `epochs`, dll.) |
+| model_sha256 | TEXT | NOT NULL | Hash SHA-256 untuk validasi cache lokal di Go |
+| model_bytes | BYTEA | nullable | Isi binary model (wajar untuk model kecil `< ~20 MB`, mis. `yolov8n`) |
+| model_url | TEXT | nullable | URL object storage (disarankan untuk model `> ~20 MB`) |
+| is_active | BOOLEAN | NOT NULL DEFAULT FALSE | Menandai versi model aktif |
+| created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() | Waktu upload |
+
+Constraint & indeks: `UNIQUE (name, version)` dan `idx_yolo_models_active` pada `yolo.models(is_active, created_at DESC)`.
 
 Catatan:
 - ID berasal dari perangkat (localId), bukan UUID.
@@ -214,6 +250,14 @@ Prefix API: `/api`.
 
 - `DELETE /api/photos/{id}`
 - Menghapus foto jika diperlukan (cascade ke `yolo.labels`).
+
+### Models & Deteksi *(rencana tahap YOLO)*
+
+- `GET /api/models/active`
+- Mengembalikan metadata model aktif dari `yolo.models` (`id`, `name`, `version`, `format`, `imgsz`, `conf_default`, `classes`, `metrics`, `model_sha256`) tanpa mengirim binary `model_bytes`.
+
+- `POST /api/detect`
+- Menjalankan inferensi model aktif (dari cache lokal berbasis `model_sha256`) terhadap foto input dan menyimpan hasil bounding box ke `yolo.labels`.
 
 Catatan: MVP dapat menjalankan fitur kamera dan album lokal tanpa koneksi database. API metadata digunakan untuk pengujian koneksi dan fondasi sinkronisasi tahap berikutnya.
 
@@ -300,17 +344,24 @@ Di Vercel, isi environment variable melalui pengaturan project. Jangan commit fi
 - Implementasi API metadata.
 - Buat halaman Database Status.
 
-### Tahap 5: Persiapan YOLO
-- Pilih foto dari album lokal.
-- Siapkan interface untuk proses analisis.
-- Simpan status analisis.
-- Integrasi model YOLO dilakukan sebagai tahap terpisah.
+### Tahap 5: Labeling & Training Custom YOLO (`yolo-labeling`)
+- Impor foto dari `yolo.photos` atau upload langsung ke `yolo-labeling/`.
+- Kelola kelas custom pada `classes.txt` (mis. komponen elektronik/IoT: `esp8266`, `breadboard`, `gsm_module`).
+- Lakukan pelabelan manual bounding box (dengan bantuan auto-annotate dan pengaturan `Conf`).
+- Jalankan `yolo detect train` untuk menghasilkan `best.pt`, lalu evaluasi (`results.png`, `confusion_matrix.png`, `yolo detect val`).
+- Gunakan `best.pt` kembali pada `yolo-labeling/` untuk active learning jika dataset bertambah.
+- Export model ke ONNX (`yolo export ... format=onnx imgsz=640 opset=12 simplify=True`) menghasilkan `best.onnx`.
 
-### Tahap 6: Sinkronisasi (Future)
-- Upload foto berdasarkan aksi pengguna.
-- Simpan file pada object storage yang sesuai.
-- Sinkronkan metadata dengan Neon.
-- Tampilkan status upload dan retry.
+### Tahap 6: Model Registry (`yolo.models`) & Inferensi Golang
+- Buat migrasi tabel `yolo.models` dan kolom opsional `yolo.labels.model_id`.
+- Unggah `best.onnx`, urutan kelas (`classes` JSONB), metrik, dan SHA-256 ke `yolo.models` (dengan `is_active = TRUE`).
+- Implementasi loader Golang: baca metadata aktif → cek cache lokal `<sha256>.onnx` → unduh `model_bytes`/`model_url` hanya bila belum ada.
+- Jalankan inferensi (ONNX Runtime / GoCV / fallback API Python) dan simpan deteksi ke `yolo.labels`.
+- Perbarui UI halaman **YOLO Analysis** untuk menampilkan hasil deteksi dari `yolo.labels`.
+
+### Tahap 7: Sinkronisasi & Storage Lanjutan (Future)
+- Upload foto berdasarkan aksi pengguna (dengan retry & status sinkronisasi).
+- Pindahkan binary foto dan model berukuran besar (`> ~20 MB`) ke object storage (R2/S3/GCS) dan simpan URL + checksum di Neon.
 
 ## 14. Acceptance Criteria
 
@@ -333,24 +384,20 @@ MVP dinyatakan berhasil apabila:
 
 ## 15. Di Luar Ruang Lingkup MVP
 
-- Model YOLO berjalan di backend.
-- Training model.
-- Sinkronisasi otomatis file foto.
+- Model YOLO berjalan di backend Vercel (dikerjakan di Tahap 6 pada runtime yang mendukung ONNX/binary).
+- Training model otomatis di dalam aplikasi kamera (training dijalankan terpisah lewat pipeline `yolo-labeling/` + Ultralytics CLI).
+- Sinkronisasi otomatis file foto tanpa aksi pengguna.
 - Multi-user dan autentikasi.
-- Object storage.
+- Object storage untuk file besar (R2/S3/GCS).
 - Dashboard manajemen dataset lanjutan.
-- Ekspor dataset ke format YOLO.
 
 ## 16. Keputusan Produk
 
 - Nama aplikasi: YOLO Camera.
-- Backend: Golang.
-- Deployment: Vercel.
-- Database: Neon PostgreSQL.
-- Database schema: `yolo`.
-- Database table: `photos`.
-- UI: HTML, CSS, JavaScript.
-- Target utama: mobile browser.
-- Penyimpanan foto MVP: IndexedDB pada perangkat.
-- Database menyimpan metadata, bukan binary foto.
-- YOLO inference dan sinkronisasi file menjadi tahap pengembangan berikutnya.
+- Backend: Golang (deployment awal di Vercel).
+- Database: Neon PostgreSQL, schema `yolo`.
+- Tabel database: `yolo.photos` (input foto/metadata), `yolo.labels` (output bounding box/deteksi), dan `yolo.models` *(rencana — registry model ONNX/PT + `classes` JSONB + metrik + SHA-256)*.
+- UI kamera: HTML, CSS, JavaScript (mobile-first).
+- Penyimpanan foto MVP: local-first di IndexedDB perangkat; upload `photo BYTEA` ke `yolo.photos` bersifat opsional atas aksi pengguna untuk kebutuhan labeling/training.
+- Pipeline end-to-end: `camera` → `yolo.photos` → `yolo-labeling/` (label & `yolo detect train`) → `best.onnx` → `yolo.models` → inferensi Golang (cache lokal SHA-256) → `yolo.labels`.
+- Catatan model bawaan: `yolov8n.pt` hanya mengenali 80 kelas COCO; untuk objek custom (mis. komponen PCB/IoT), wajib label manual dan training model custom.
