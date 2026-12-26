@@ -34,6 +34,19 @@ go run .
 
 Variabel env: `DATABASE_URL` (opsional, Neon), `PORT` (default 8080). Baca `../.env` via run.sh.
 
+### admin/ (Go) - Admin
+
+Aplikasi admin untuk mengelola user dan password. Port default 8081.
+
+```
+cd admin
+./run.sh
+```
+
+Buka `http://localhost:8081`. Login default: `admin` / `admin` (ubah setelah masuk).
+
+Variabel env: `DATABASE_URL` (wajib, Neon), `ADMIN_PORT` (default 8081).
+
 ### yolo-labeling/ (Python) - User 2
 
 ```

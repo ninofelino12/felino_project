@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login - Admin</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="card">
+    <h2 style="margin-top:0">Login Admin</h2>
+    <form method="POST" action="/login">
+      <div style="margin-bottom:12px">
+        <label class="label">Login</label>
+        <input class="input" name="login" required>
+      </div>
+      <div style="margin-bottom:12px">
+        <label class="label">Password</label>
+        <input class="input" type="password" name="password" required>
+      </div>
+      <button class="btn" style="width:100%" type="submit">Masuk</button>
+    </form>
+    <p id="err" style="color:#EF4444; display:none; margin-top:12px">Login gagal. Coba lagi.</p>
+  </div>
+</div>
+<script>
+  if (location.search.includes('error=1')) document.getElementById('err').style.display='block';
+</script>
+</body>
+</html>

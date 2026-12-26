@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin - User Management</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div class="navbar">
+  <button class="hamburger" onclick="toggleDrawer()">☰</button>
+  <span class="title">Admin - Users</span>
+  <div style="margin-left:auto">
+    <button class="btn secondary" onclick="logout()">Logout</button>
+  </div>
+</div>
+<div class="overlay" id="overlay" onclick="toggleDrawer()"></div>
+<div class="layout">
+  <aside class="drawer" id="drawer">
+    <h3 style="margin-top:0">Menu</h3>
+    <p style="color:#6B7280; font-size:14px">User Management</p>
+  </aside>
+  <main class="content">
+    <div class="container">
+      <div class="card">
+        <h3 style="margin-top:0">Tambah User</h3>
+        <div class="row">
+          <div class="field">
+            <label class="label">Login</label>
+            <input class="input" id="newLogin">
+          </div>
+          <div class="field">
+            <label class="label">Nama</label>
+            <input class="input" id="newName">
+          </div>
+          <div class="field">
+            <label class="label">Password</label>
+            <input class="input" id="newPassword" type="password">
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <button class="btn" onclick="createUser()">Tambah</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Daftar User</h3>
+        <table class="table" id="userTable">
+          <thead><tr><th>ID</th><th>Login</th><th>Nama</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
